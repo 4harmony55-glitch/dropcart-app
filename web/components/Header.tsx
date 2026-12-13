@@ -28,7 +28,7 @@ export default async function Header() {
               </form>
             </>
           ) : (
-            <Link href="/login" className="btn small">Sign in</Link>
+            <Link href="/login" className="btn small primary">Sign in</Link>
           )}
         </nav>
       </div>

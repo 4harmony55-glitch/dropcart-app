@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   title: { default: 'DropCart: campus shopping, delivered to your hall', template: '%s | DropCart' },
   description: 'Order from campus sellers and get it delivered to your hall. Starting at the University of Ibadan.',
 };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#0b6e4f' };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#3b2a20' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
