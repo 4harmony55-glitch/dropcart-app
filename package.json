@@ -1,0 +1,7 @@
+{
+  "name": "dropcart-backend-tests",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node tests/acceptance.mjs" },
+  "devDependencies": { "pg": "8.13.1" }
+}

@@ -1,0 +1,23 @@
+# secrets: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+service-account*.json
+
+# dependencies and build output
+node_modules/
+.next/
+out/
+dist/
+.vercel/
+.turbo/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# misc
+*.log
+.DS_Store
+Thumbs.db
