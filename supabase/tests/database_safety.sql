@@ -373,6 +373,22 @@ begin
   v := pg_temp.q('authenticated', stranger, 'select string_agg(user_id::text, '','') from public.sellers');
   perform pg_temp.rec('shop owner ids stay hidden from ordinary users', v like 'ERR 42501%', v);
 
+  ---------------------------------------------------------------------------
+  -- 12. All three payment companies work through the same safe door
+  ---------------------------------------------------------------------------
+  v := pg_temp.q('anon', null, 'select has_function_privilege(''anon'', ''public.apply_payment(text,text,text,bigint,text,text,jsonb)'', ''execute'')::text');
+  perform pg_temp.rec('the payment door is still closed to visitors', v = 'false', v);
+  v := pg_temp.q('anon', null, 'select has_function_privilege(''authenticated'', ''public.apply_payment(text,text,text,bigint,text,text,jsonb)'', ''execute'')::text');
+  perform pg_temp.rec('...and to signed-in users', v = 'false', v);
+  foreach tab in array array['paystack','flutterwave','korapay'] loop
+    k := 200 + array_position(array['paystack','flutterwave','korapay'], tab);
+    perform pg_temp.q('authenticated', admin_id, format($s$select public.place_order(%L::jsonb, %L::uuid, 'Room 5, Test Hall', 'Test Buyer', '08012345678', %L, null, false, null)::text$s$, items, hall, 'dbtest-key-0' || k));
+    select payment_reference, amount_due_kobo, currency into ref_a, due_a, cur from public.orders where idempotency_key = 'dbtest-key-0' || k;
+    v := pg_temp.q('service_role', null, format('select public.apply_payment(%L, %L, %L, %s, %L, ''success'', ''{}''::jsonb)::text', tab, 'dbtest-tx-' || tab, ref_a || '-ab12cd34', due_a, cur));
+    perform pg_temp.rec(tab || ' payment (with a retry suffix on the reference) marks the order paid',
+      (select payment_status from public.orders where idempotency_key = 'dbtest-key-0' || k) = 'paid', v);
+  end loop;
+
   select count(*) into k from res where not ok;
   raise exception E'DB-TESTS\n%', (select string_agg(case when ok then 'PASS  ' else 'FAIL  ' end || name || case when ok then '' else '    <-- ' || detail end, E'\n' order by n)
       || E'\n------------------------------\n' || k::text || ' failed of ' || count(*)::text from res);
