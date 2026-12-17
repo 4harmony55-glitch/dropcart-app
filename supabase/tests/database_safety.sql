@@ -332,6 +332,47 @@ begin
   v := pg_temp.q('authenticated', stranger, 'select jsonb_array_length(public.export_my_data() -> ''orders'')::text');
   perform pg_temp.rec('...no orders either', v = '0', v);
 
+  ---------------------------------------------------------------------------
+  -- 11. The admin screens must actually be able to read what they ask for.
+  --     (A column hidden from signed-in users makes the whole screen fail with
+  --     "403 permission denied", and nothing else would flag it.)
+  --     Add a line here whenever an admin screen starts reading a new column.
+  ---------------------------------------------------------------------------
+  foreach call in array array[
+    'orders:id,order_no,user_id,payment_status,fulfilment_status,subtotal_kobo,discount_kobo,delivery_fee_kobo,wallet_applied_kobo,amount_due_kobo,contact_name,contact_phone,delivery_address,delivery_zone,note,rider_id,created_at,paid_at,cancel_reason',
+    'order_items:product_name,quantity',
+    'halls:name',
+    'payments:id,order_id,provider,provider_tx_id,reference,amount_kobo,currency,status,note,created_at,resolved_at',
+    'payouts:id,seller_id,amount_kobo,reference,note,paid_at',
+    'products:id,legacy_id,name,description,price_kobo,compare_at_kobo,stock,seller_id,created_at,status',
+    'categories:id,name,slug',
+    'sellers:id,business_name,logo_url,is_house',
+    'product_images:url,sort_order',
+    'user_roles:user_id,role,created_at',
+    'profiles:id,full_name,email,phone',
+    'audit_log:id,actor_id,action,target_type,target_id,detail,created_at',
+    'order_events:id,order_id,actor_id,kind,detail,created_at',
+    'stock_movements:id,product_id,delta,reason,actor_id,note,created_at'
+  ] loop
+    tab := split_part(call, ':', 1);
+    select string_agg(c, ', ') into v
+      from unnest(string_to_array(split_part(call, ':', 2), ',')) c
+      where not has_column_privilege('authenticated', ('public.' || tab)::regclass, c, 'select');
+    perform pg_temp.rec('admin screens can read what they need from ' || tab, v is null, 'cannot read: ' || coalesce(v, ''));
+  end loop;
+  v := pg_temp.q('authenticated', admin_id, 'select count(*)::text from public.seller_balances()');
+  perform pg_temp.rec('admin can read seller balances', v not like 'ERR%', v);
+  v := pg_temp.q('authenticated', admin_id, 'select jsonb_array_length(public.admin_list_sellers(array[''approved'',''suspended'']))::text');
+  perform pg_temp.rec('admin can list shops (and sees the 2 partner shops, not the house shop)', v::int >= 2, v);
+  v := pg_temp.q('authenticated', admin_id, 'select (public.admin_list_sellers(array[''approved'',''suspended'']) @> ''[{"business_name":"DropCart"}]'')::text');
+  perform pg_temp.rec('...the house shop is left out of the list', v = 'false', v);
+  v := pg_temp.q('authenticated', stranger, 'select public.admin_list_sellers(array[''approved''])::text');
+  perform pg_temp.rec('a normal user cannot list shops with owners', v like 'ERR 42501%', v);
+  v := pg_temp.q('anon', null, 'select public.admin_list_sellers(array[''approved''])::text');
+  perform pg_temp.rec('a visitor cannot list shops with owners', v like 'ERR%', v);
+  v := pg_temp.q('authenticated', stranger, 'select string_agg(user_id::text, '','') from public.sellers');
+  perform pg_temp.rec('shop owner ids stay hidden from ordinary users', v like 'ERR 42501%', v);
+
   select count(*) into k from res where not ok;
   raise exception E'DB-TESTS\n%', (select string_agg(case when ok then 'PASS  ' else 'FAIL  ' end || name || case when ok then '' else '    <-- ' || detail end, E'\n' order by n)
       || E'\n------------------------------\n' || k::text || ' failed of ' || count(*)::text from res);
