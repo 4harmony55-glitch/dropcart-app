@@ -1,0 +1,51 @@
+# Free uptime watch. Every 30 minutes it checks that
+#  1) the DropCart database is answering and the shop still has its products, and
+#  2) the website itself loads.
+# If either check fails the run turns red and GitHub emails the repository owner.
+# It only READS public pages: no secrets, nothing is changed.
+name: Uptime watch
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_URL: https://lwlzfeemmoaynlznfnnq.supabase.co
+      # The publishable key is public by design (it is in every visitor's browser).
+      SUPABASE_KEY: sb_publishable_sMZoP9aq-GAkPNnSb6Qvjw_DduzZKbW
+      SITE_URL: https://dropcart-webapp.vercel.app/
+      MIN_PRODUCTS: '50'
+    steps:
+      - name: Database answers and the shop has products
+        run: |
+          set -eu
+          headers=$(curl -sS --max-time 20 --retry 2 --retry-delay 5 -D - -o /dev/null \
+            -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $SUPABASE_KEY" \
+            -H "Prefer: count=exact" -H "Range: 0-0" \
+            "$SUPABASE_URL/rest/v1/products?select=id&status=eq.active")
+          echo "$headers" | head -1
+          count=$(echo "$headers" | tr -d '\r' | grep -i '^content-range:' | sed 's#.*/##')
+          echo "Active products: ${count:-unknown}"
+          if [ -z "${count:-}" ] || [ "$count" = "*" ] || [ "$count" -lt "$MIN_PRODUCTS" ]; then
+            echo "::error::DropCart database is not answering properly, or the product list looks wrong (found: ${count:-none}, expected at least $MIN_PRODUCTS)."
+            exit 1
+          fi
+
+      - name: Website loads
+        run: |
+          set -eu
+          code=$(curl -sS --max-time 20 --retry 2 --retry-delay 5 -o /dev/null -w '%{http_code}' "$SITE_URL")
+          echo "Website answered: $code"
+          # 401 means Vercel's login wall is still on (expected before launch): the site is up.
+          case "$code" in
+            200|401) echo "Website is up." ;;
+            *) echo "::error::Website answered $code"; exit 1 ;;
+          esac

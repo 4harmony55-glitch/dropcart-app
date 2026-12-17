@@ -316,6 +316,22 @@ begin
   v := pg_temp.q('anon', null, 'select count(*)::text from public.categories');
   perform pg_temp.rec('visitors can browse categories', v::int >= 1, v);
 
+  ---------------------------------------------------------------------------
+  -- 10. "Download my data": returns only the caller's own information
+  ---------------------------------------------------------------------------
+  v := pg_temp.q('anon', null, 'select public.export_my_data()::text');
+  perform pg_temp.rec('a visitor cannot export data', v like 'ERR%', v);
+  v := pg_temp.q('authenticated', admin_id, 'select (public.export_my_data() -> ''profile'' ->> ''id'')');
+  perform pg_temp.rec('a person gets their own profile in the export', v = admin_id::text, v);
+  v := pg_temp.q('authenticated', admin_id, 'select jsonb_array_length(public.export_my_data() -> ''orders'')::text');
+  perform pg_temp.rec('...and their own orders', v::int >= 3, v);
+  v := pg_temp.q('authenticated', admin_id, 'select (public.export_my_data() -> ''orders'' -> 0 -> ''items'' -> 0 ? ''commission_kobo'')::text');
+  perform pg_temp.rec('...without internal commission figures', v = 'false', v);
+  v := pg_temp.q('authenticated', stranger, 'select (public.export_my_data() -> ''profile'')::text');
+  perform pg_temp.rec('a different person gets none of it', v = 'null', v);
+  v := pg_temp.q('authenticated', stranger, 'select jsonb_array_length(public.export_my_data() -> ''orders'')::text');
+  perform pg_temp.rec('...no orders either', v = '0', v);
+
   select count(*) into k from res where not ok;
   raise exception E'DB-TESTS\n%', (select string_agg(case when ok then 'PASS  ' else 'FAIL  ' end || name || case when ok then '' else '    <-- ' || detail end, E'\n' order by n)
       || E'\n------------------------------\n' || k::text || ' failed of ' || count(*)::text from res);
