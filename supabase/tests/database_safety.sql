@@ -389,6 +389,20 @@ begin
       (select payment_status from public.orders where idempotency_key = 'dbtest-key-0' || k) = 'paid', v);
   end loop;
 
+  ---------------------------------------------------------------------------
+  -- 13. Customers cannot see what DropCart earns or what shops are paid
+  ---------------------------------------------------------------------------
+  foreach tab in array array['commission_bps','commission_kobo','processing_fee_kobo','seller_payable_kobo'] loop
+    v := pg_temp.q('authenticated', admin_id, format('select count(%I) from public.order_items', tab));
+    perform pg_temp.rec('signed-in users cannot read order_items.' || tab, v like 'ERR 42501%', v);
+  end loop;
+  v := pg_temp.q('authenticated', admin_id, 'select count(*) from (select * from public.order_items limit 1) x');
+  perform pg_temp.rec('"select *" on order lines is refused rather than leaking the money columns', v like 'ERR 42501%', v);
+  v := pg_temp.q('authenticated', admin_id, 'select count(product_name || quantity::text || line_total_kobo::text) from public.order_items');
+  perform pg_temp.rec('...but the lines a customer needs (name, quantity, price) can still be read', v not like 'ERR%', v);
+  v := pg_temp.q('anon', null, 'select count(product_name) from public.order_items');
+  perform pg_temp.rec('visitors cannot read order lines at all', v like 'ERR%', v);
+
   select count(*) into k from res where not ok;
   raise exception E'DB-TESTS\n%', (select string_agg(case when ok then 'PASS  ' else 'FAIL  ' end || name || case when ok then '' else '    <-- ' || detail end, E'\n' order by n)
       || E'\n------------------------------\n' || k::text || ' failed of ' || count(*)::text from res);
